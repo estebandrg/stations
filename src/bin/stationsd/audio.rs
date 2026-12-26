@@ -11,6 +11,9 @@ const FWD_MIC: u16 = 24714;
 pub const SOURCE: &str = "mic_notebook";
 /// Túnel real detrás de la salida virtual, siempre al 100%.
 const TUNNEL: &str = "stations_tunel";
+/// Colchón del túnel de salida. Con los 200 ms por defecto, los saltos de la
+/// Wi-Fi lo vacían y el sonido se entrecorta.
+const TUNNEL_LATENCY: &str = "latency_msec=500";
 
 /// Salida virtual de la máquina que envía: representa a los parlantes de la otra.
 pub fn front(role: Role) -> &'static str {
@@ -111,7 +114,7 @@ fn speakers(list: &str, role: Role, wanted: bool) {
         &["sink_properties=monitor.channel-volumes=false"],
     );
     let server = format!("server=tcp:127.0.0.1:{port}");
-    if load(list, "module-tunnel-sink", &tunnel, &[&server]) {
+    if load(list, "module-tunnel-sink", &tunnel, &[&server, TUNNEL_LATENCY]) {
         std::thread::sleep(std::time::Duration::from_secs(1));
         system::succeeds("pactl", &["set-sink-volume", TUNNEL, "100%"]);
         system::succeeds("pactl", &["set-sink-mute", TUNNEL, "0"]);
