@@ -11,7 +11,7 @@ usage() {
 uso: stations [comando]
   (sin comando)              abre la interfaz
   status                     estado actual
-  setup ROL IP LADO          configurar (pc|notebook, IP de la otra, left|right|top|bottom)
+  setup ROL LADO [IP]        configurar (pc|notebook, left|right|top|bottom)
   pair                       vincular con la otra máquina
   on|off kvm|audio|mic|clip|notify   activar o desactivar
   doctor                     diagnóstico

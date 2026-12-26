@@ -14,8 +14,23 @@ pub const SIDES: [&str; 4] = ["right", "left", "top", "bottom"];
 pub struct Setup {
     pub field: usize,
     pub role: usize,
-    pub peer: String,
     pub side: usize,
+}
+
+impl Setup {
+    /// La notebook no elige lado: lo decide la PC al vincular.
+    pub fn fields(&self) -> usize {
+        if ROLES[self.role] == "pc" { 2 } else { 1 }
+    }
+}
+
+/// Con batería es, casi siempre, la notebook.
+fn has_battery() -> bool {
+    std::fs::read_dir("/sys/class/power_supply").is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+    })
 }
 
 pub enum Screen {
@@ -42,6 +57,7 @@ pub struct App {
     pub tick: usize,
     quit: bool,
     pairs: u64,
+    pair_after_setup: bool,
     tx: Sender<Event>,
 }
 
@@ -55,16 +71,17 @@ impl App {
             tick: 0,
             quit: false,
             pairs: 0,
+            pair_after_setup: false,
             tx,
         }
     }
 
     fn open_setup(&mut self) {
         let s = self.state.clone().unwrap_or_default();
+        let guess = usize::from(has_battery());
         self.screen = Screen::Setup(Setup {
             field: 0,
-            role: ROLES.iter().position(|r| *r == s.role).unwrap_or(0),
-            peer: s.peer,
+            role: ROLES.iter().position(|r| *r == s.role).unwrap_or(guess),
             side: SIDES.iter().position(|x| *x == s.side).unwrap_or(0),
         });
     }
@@ -91,9 +108,6 @@ impl App {
     }
 
     fn start_pair(&mut self) {
-        if !self.state.as_ref().is_some_and(|s| s.configured) {
-            return self.open_setup();
-        }
         self.pairs += 1;
         match backend::pair(self.tx.clone(), self.pairs) {
             Ok(group) => {
@@ -119,17 +133,23 @@ impl App {
         match event {
             Event::State(state) => {
                 let first = self.state.is_none();
-                let configured = state.configured;
+                let (configured, paired) = (state.configured, state.paired);
                 self.state = Some(state);
+                // Al abrir sin vincular, se pone a buscar a la otra máquina.
                 if first && !configured {
                     self.open_setup();
+                } else if first && !paired {
+                    self.start_pair();
                 }
             }
             Event::Done(title, result) => {
                 self.busy = None;
+                // Solo vale para esta acción, haya salido bien o mal.
+                let pair = std::mem::take(&mut self.pair_after_setup);
                 match result {
                     Err(e) => self.message(&title, e),
                     Ok(text) if title == "Diagnóstico" => self.message(&title, text),
+                    Ok(_) if pair => self.start_pair(),
                     Ok(_) => {}
                 }
             }
@@ -160,7 +180,10 @@ impl App {
                 KeyCode::Up | KeyCode::Char('k') => self.selected = (self.selected + 4) % 5,
                 KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1) % 5,
                 KeyCode::Enter | KeyCode::Char(' ') => self.toggle(),
-                KeyCode::Char('v') => self.start_pair(),
+                KeyCode::Char('v') if self.state.as_ref().is_some_and(|s| s.configured) => {
+                    self.start_pair()
+                }
+                KeyCode::Char('v') => self.open_setup(),
                 KeyCode::Char('c') => self.open_setup(),
                 KeyCode::Char('d') => self.run("Diagnóstico", &["doctor"]),
                 KeyCode::Char('u') => self.screen = Screen::ConfirmUninstall,
@@ -168,39 +191,25 @@ impl App {
             },
             Screen::Setup(form) => match key {
                 KeyCode::Esc => self.screen = Screen::Main,
-                KeyCode::Up => form.field = (form.field + 2) % 3,
-                KeyCode::Down | KeyCode::Tab => form.field = (form.field + 1) % 3,
+                KeyCode::Up | KeyCode::Down | KeyCode::Tab => {
+                    form.field = (form.field + 1) % form.fields()
+                }
                 KeyCode::Left | KeyCode::Right => {
                     let step = if key == KeyCode::Right { 1 } else { -1i32 };
                     let cycle =
                         |v: usize, n: usize| (v as i32 + step).rem_euclid(n as i32) as usize;
-                    match form.field {
-                        0 => form.role = cycle(form.role, ROLES.len()),
-                        2 => form.side = cycle(form.side, SIDES.len()),
-                        _ => {}
+                    if form.field == 0 {
+                        form.role = cycle(form.role, ROLES.len());
+                    } else {
+                        form.side = cycle(form.side, SIDES.len());
                     }
                 }
-                KeyCode::Char(c) if form.field == 1 && (c.is_ascii_digit() || c == '.') => {
-                    if form.peer.len() < 15 {
-                        form.peer.push(c);
-                    }
-                }
-                KeyCode::Backspace if form.field == 1 => {
-                    form.peer.pop();
-                }
-                KeyCode::Enter if form.peer.parse::<std::net::Ipv4Addr>().is_ok() => {
-                    let args = [
-                        "setup",
-                        ROLES[form.role],
-                        &form.peer.clone(),
-                        SIDES[form.side],
-                    ]
-                    .map(String::from);
+                KeyCode::Enter => {
+                    let (role, side) = (ROLES[form.role], SIDES[form.side]);
                     self.screen = Screen::Main;
-                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                    self.run("Configurando", &args);
+                    self.pair_after_setup = true;
+                    self.run("Configurando", &["setup", role, side]);
                 }
-                KeyCode::Enter => form.field = 1,
                 _ => {}
             },
             Screen::Pair { group, code, .. } => match (key, code) {

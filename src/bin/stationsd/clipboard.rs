@@ -89,7 +89,12 @@ pub fn apply(memory: &Memory, mime: &str, data: &str) {
 pub fn watch(link: &Link) {
     loop {
         let child = Command::new("wl-paste")
-            .args(["--watch", "sh", "-c", "cat >/dev/null; echo \"${CLIPBOARD_STATE:-data}\""])
+            .args([
+                "--watch",
+                "sh",
+                "-c",
+                "cat >/dev/null; echo \"${CLIPBOARD_STATE:-data}\"",
+            ])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn();

@@ -24,7 +24,7 @@ if [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/stations/config ]]; then
   (
     source "$ROOT/lib/common.sh"
     load_config
-    cmd_setup "$ROLE" "$PEER" "$SIDE"
+    cmd_setup "$ROLE" "$SIDE" "$PEER"
   )
 fi
 echo "Listo. Abrí la interfaz con: stations  (o $HOME/.local/bin/stations)"

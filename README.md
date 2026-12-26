@@ -21,14 +21,15 @@ En las dos máquinas, dentro de la sesión gráfica:
 Dejá la carpeta donde la clonaste: los servicios se ejecutan desde ahí. Para
 actualizar, `git pull && ./install.sh` en las dos.
 
-Después, en cada una, abrí `stations` y elegí rol (`pc` o `notebook`), IP de la
-otra y de qué lado está.
-
 ## Vincular (una sola vez)
 
-1. En la PC: `stations`, tecla `v`.
-2. En la notebook: lo mismo.
+1. Abrí `stations` en las dos. El rol se propone solo (con batería, `notebook`);
+   en la PC elegí de qué lado está la notebook. Enter.
+2. Se buscan en la red local. No hace falta saber las IP.
 3. Confirmá en las dos (`s`) que el código coincide.
+
+Para repetirlo, tecla `v` en las dos. Si la red bloquea la difusión:
+`stations setup notebook left IP_DE_LA_PC`.
 
 ## Uso
 

@@ -34,16 +34,13 @@ fn shows_each_state() {
 }
 
 #[test]
-fn unconfigured_opens_setup_and_rejects_bad_ip() {
+fn unconfigured_opens_setup_without_asking_for_an_ip() {
     let mut app = app("configured=no");
-    println!("{}", screen(&app));
-    app.on_key(KeyCode::Down);
-    for c in "1.2.x3".chars() {
-        app.on_key(KeyCode::Char(c));
-    }
-    app.on_key(KeyCode::Enter);
-    assert!(matches!(&app.screen, Screen::Setup(f) if f.peer == "1.2.3"));
-    assert!(app.busy.is_none());
+    let text = screen(&app);
+    println!("{text}");
+    assert!(!text.contains("IP de"));
+    app.on_key(KeyCode::Left);
+    assert!(matches!(app.screen, Screen::Setup(_)));
 }
 
 #[test]

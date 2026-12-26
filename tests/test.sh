@@ -35,11 +35,21 @@ write_sshd_config
 /usr/bin/sshd -t -f "$DIR/sshd_config" || fail "sshd_config inválido"
 
 key="ssh-ed25519 AAAAC3Nz"
-python3 "$ROOT/lib/pair.py" listen 127.0.0.1 45243 "$fp" "$key" alice >"$tmp/a" &
-python3 "$ROOT/lib/pair.py" connect 127.0.0.1 45243 "$fp" "$key" bob >"$tmp/b"
+# Sin IP: la notebook la descubre (aquí, difundiendo en loopback).
+export STATIONS_BROADCAST=127.255.255.255
+python3 "$ROOT/lib/pair.py" listen 45243 left "$fp" "$key" alice >"$tmp/a" &
+timeout 20 python3 "$ROOT/lib/pair.py" connect 45243 right "$fp" "$key" bob >"$tmp/b" || fail "no se encontraron"
 wait $!
-[[ $(sed -n 3p "$tmp/a") == bob && $(sed -n 3p "$tmp/b") == alice ]] || fail "usuarios cruzados"
+[[ $(sed -n 4p "$tmp/a") == bob && $(sed -n 4p "$tmp/b") == alice ]] || fail "usuarios cruzados"
+[[ $(sed -n 5p "$tmp/b") == left && $(head -1 "$tmp/b") == 127.* ]] || fail "lado o IP"
 [[ $(tail -1 "$tmp/a") == "$(tail -1 "$tmp/b")" ]] || fail "códigos distintos"
+
+# Antes de vincular la configuración no tiene IP y sigue siendo válida.
+ROLE=notebook PEER="" SIDE=left
+save_config
+load_config || fail "no acepta configuración sin IP"
+write_lan_mouse_config
+! grep -q clients "$LM_CONF" || fail "cliente sin IP"
 
 # Unidades de systemd: se generan y systemd las acepta.
 mkdir -p "$UNIT_DIR"

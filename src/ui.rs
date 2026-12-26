@@ -78,10 +78,10 @@ fn draw_header(f: &mut Frame, area: Rect, app: &App, state: &State) {
         Line::from(format!("{} {busy}… ", SPINNER[app.tick % SPINNER.len()])).fg(Color::Yellow)
     } else if !state.configured {
         Line::from("sin configurar ").yellow()
-    } else if !state.daemon {
-        Line::from("daemon detenido · d ").red()
     } else if !state.paired {
         Line::from("sin vincular · v ").yellow()
+    } else if !state.daemon {
+        Line::from("daemon detenido · d ").red()
     } else if state.peer_up {
         Line::from(format!("● {} ", state.peer)).green()
     } else {
@@ -246,8 +246,8 @@ fn draw_setup(f: &mut Frame, form: &Setup) {
         f,
         "Configurar",
         60,
-        9,
-        "↑↓ campo · ←→ cambiar · enter guardar · esc",
+        8,
+        "←→ cambiar · ↑↓ campo · enter buscar · esc",
     );
     let side = match SIDES[form.side] {
         "left" => "a la izquierda",
@@ -255,14 +255,13 @@ fn draw_setup(f: &mut Frame, form: &Setup) {
         "top" => "arriba",
         _ => "abajo",
     };
-    let cursor = if form.field == 1 { "▏" } else { "" };
     let fields = [
         ("Esta máquina es", format!("‹ {} ›", ROLES[form.role])),
-        ("IP de la otra", format!("{}{cursor}", form.peer)),
-        ("La otra está", format!("‹ {side} ›")),
+        ("La notebook está", format!("‹ {side} ›")),
     ];
     let lines: Vec<Line> = fields
         .into_iter()
+        .take(form.fields())
         .enumerate()
         .map(|(i, (label, value))| {
             let active = i == form.field;
@@ -297,9 +296,9 @@ fn draw_pair(
             (
                 "esc cancelar",
                 vec![
-                    Line::from(format!("{spin} Esperando a {other}…")).yellow(),
+                    Line::from(format!("{spin} Buscando {other} en la red…")).yellow(),
                     Line::from(""),
-                    Line::from("Abrí stations allá y apretá v.").dark_gray(),
+                    Line::from("Abrí stations allá.").dark_gray(),
                 ],
             )
         }

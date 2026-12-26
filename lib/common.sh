@@ -43,7 +43,8 @@ load_config() {
       ROLE | PEER | SIDE | KVM | AUDIO | MIC | CLIP | NOTIFY) printf -v "$k" '%s' "$v" ;;
     esac
   done <"$CONF"
-  [[ $ROLE == pc || $ROLE == notebook ]] && valid_ip "$PEER"
+  # PEER queda vacío hasta vincular.
+  [[ $ROLE == pc || $ROLE == notebook ]] && { [[ -z $PEER ]] || valid_ip "$PEER"; }
 }
 
 save_config() {
@@ -61,16 +62,17 @@ opposite() {
   esac
 }
 
-cmd_setup() { # rol, IP de la otra máquina, lado
+cmd_setup() { # rol, lado, IP de la otra (opcional: al vincular se busca sola)
   [[ ${1:-} == pc || ${1:-} == notebook ]] || die "rol: pc o notebook"
-  valid_ip "${2:-}" || die "IP no válida"
-  [[ ${3:-} =~ ^(left|right|top|bottom)$ ]] || die "lado: left, right, top o bottom"
-  load_config || { KVM=on AUDIO=on MIC=on CLIP=on NOTIFY=on; }
-  ROLE=$1 PEER=$2 SIDE=$3
+  [[ ${2:-} =~ ^(left|right|top|bottom)$ ]] || die "lado: left, right, top o bottom"
+  [[ -z ${3:-} ]] || valid_ip "$3" || die "IP no válida"
+  load_config || { PEER="" KVM=on AUDIO=on MIC=on CLIP=on NOTIFY=on; }
+  ROLE=$1 SIDE=$2 PEER=${3:-$PEER}
   save_config
   write_lan_mouse_config
   write_units
-  apply_services
+  # Sin vincular no hay nada que levantar todavía.
+  if [[ -f $DIR/peer_fingerprint ]]; then apply_services; fi
 }
 
 set_peer() { # la IP cambió; lo llama el daemon, que no se reinicia a sí mismo
@@ -98,7 +100,8 @@ write_lan_mouse_config() {
     if [[ -f $DIR/peer_fingerprint ]]; then
       printf '\n[authorized_fingerprints]\n"%s" = "stations"\n' "$(<"$DIR/peer_fingerprint")"
     fi
-    printf '\n[[clients]]\nposition = "%s"\nips = ["%s"]\nactivate_on_startup = true\n' "$SIDE" "$PEER"
+    [[ -z $PEER ]] ||
+      printf '\n[[clients]]\nposition = "%s"\nips = ["%s"]\nactivate_on_startup = true\n' "$SIDE" "$PEER"
   } >"$LM_CONF"
 }
 
@@ -276,7 +279,7 @@ cmd_doctor() {
     fi
   done
   if systemctl is-active --quiet ufw firewalld; then
-    echo "  ! Hay un firewall activo: permití UDP $KVM_PORT y $BEACON_PORT y, en la PC, TCP $SSH_PORT y $PAIR_PORT."
+    echo "  ! Hay un firewall activo: permití UDP $KVM_PORT y $BEACON_PORT y, en la PC, TCP $SSH_PORT y TCP+UDP $PAIR_PORT."
   fi
 }
 
@@ -295,18 +298,25 @@ own_fingerprint() {
 cmd_pair() {
   load_config || die "Primero corré: stations setup"
   make_keys
-  local mode=connect out fp key user code answer=""
+  local mode=connect out ip fp key user side code answer=""
   [[ $ROLE != pc ]] || mode=listen
+  write_lan_mouse_config
+  write_units
+  systemctl --user daemon-reload
   fp=$(own_fingerprint)
-  out=$(python3 "$ROOT/lib/pair.py" "$mode" "$PEER" "$PAIR_PORT" "$fp" \
-    "$(cut -d' ' -f1,2 "$DIR/key.pub")" "$(id -un)") || return 1
-  { read -r fp; read -r key; read -r user; read -r code; } <<<"$out"
+  out=$(python3 "$ROOT/lib/pair.py" "$mode" "$PAIR_PORT" "$SIDE" "$fp" \
+    "$(cut -d' ' -f1,2 "$DIR/key.pub")" "$(id -un)" "$PEER") || return 1
+  { read -r ip; read -r fp; read -r key; read -r user; read -r side; read -r code; } <<<"$out"
 
   echo "code $code"
   echo "¿La otra máquina muestra el mismo código? Escribí «si»." >&2
   read -r answer || true
   [[ $answer == si ]] || { echo "Vinculación cancelada." >&2; return 1; }
 
+  PEER=$ip
+  # El lado lo decide la PC; la notebook usa el opuesto.
+  [[ $ROLE == pc ]] || SIDE=$(opposite "$side")
+  save_config
   echo "$fp" >"$DIR/peer_fingerprint"
   if [[ $ROLE == pc ]]; then
     echo "restrict,port-forwarding $key" >"$DIR/authorized_keys"
