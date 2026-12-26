@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# stations: compartir teclado, mouse, audio y micrófono entre una PC y una notebook.
+set -euo pipefail
+
+ROOT=$(dirname "$(dirname "$(readlink -f "$0")")")
+# shellcheck source=../lib/common.sh
+source "$ROOT/lib/common.sh"
+
+usage() {
+  cat <<'TXT'
+uso: stations [comando]
+  (sin comando)              abre la interfaz
+  status                     estado actual
+  setup ROL IP LADO          configurar (pc|notebook, IP de la otra, left|right|top|bottom)
+  pair                       vincular con la otra máquina
+  on|off kvm|audio|mic|clip|notify   activar o desactivar
+  doctor                     diagnóstico
+  uninstall                  quitar servicios y configuración
+TXT
+}
+
+case ${1:-} in
+  "")
+    tui=$ROOT/target/release/stations-tui
+    [[ -x $tui ]] || die "La interfaz no está compilada. Corré $ROOT/install.sh"
+    STATIONS_BACKEND=$ROOT/bin/stations exec "$tui"
+    ;;
+  status) cmd_status ;;
+  state) cmd_state ;;
+  setup) cmd_setup "${2:-}" "${3:-}" "${4:-}" ;;
+  on | off) load_config || die "Primero configurá: stations setup"; set_feature "${2:-}" "$1" ;;
+  pair) cmd_pair ;;
+  doctor) cmd_doctor ;;
+  uninstall) cmd_uninstall "${2:-}" ;;
+  set-peer) set_peer "${2:-}" ;;
+  audio-cleanup) audio_cleanup ;;
+  tunnel) cmd_tunnel ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

@@ -1,0 +1,43 @@
+{
+  "id": "stations",
+  "name": "Stations",
+  "version": "0.2.0",
+  "author": "estebandrg <esteban.dario.garcia0@gmail.com>",
+  "description": "Estado y controles de stations: teclado, audio, micrófono, portapapeles y notificaciones entre dos máquinas.",
+  "license": "MIT",
+  "official": false,
+  "hosts": [
+    "desktopWidget",
+    "framePopout",
+    "topbarGlyph"
+  ],
+  "entryPoints": {
+    "main": "service/Main.qml",
+    "content": "content/Widget.qml",
+    "panel": "content/Panel.qml"
+  },
+  "panel": {
+    "width": 320
+  },
+  "files": [
+    "content/Rows.qml",
+    "bin/stations-ctl"
+  ],
+  "capabilities": {
+    "densities": [
+      "glyph",
+      "compact",
+      "full"
+    ]
+  },
+  "defaults": {
+    "host": "desktopWidget",
+    "label": "Stations"
+  },
+  "dependencies": {
+    "commands": [
+      "bash",
+      "stations"
+    ]
+  }
+}
