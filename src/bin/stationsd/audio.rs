@@ -136,12 +136,55 @@ fn speakers(list: &str, role: Role, wanted: bool) {
     }
 }
 
+/// Sonido que llega de la otra máquina y no está en la salida `default`, según
+/// `pactl list sink-inputs`.
+pub fn strays(inputs: &str, default: &str) -> Vec<String> {
+    inputs
+        .split("Sink Input #")
+        .filter_map(|block| {
+            let mut lines = block.lines();
+            let id = lines.next()?.trim();
+            let sink = block
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("Sink: "))?;
+            let remote = block.contains("media.name = \"Tunnel for ");
+            (remote && sink != default).then(|| id.to_string())
+        })
+        .collect()
+}
+
+/// El canal que llega de la otra máquina no sigue solo a la salida por defecto
+/// (por ejemplo, al conectar auriculares): hay que moverlo.
+fn follow_default() {
+    let Some(name) = system::output("pactl", &["get-default-sink"]) else {
+        return;
+    };
+    let Some(sinks) = system::output("pactl", &["list", "short", "sinks"]) else {
+        return;
+    };
+    let index = sinks.lines().find_map(|line| {
+        let mut fields = line.split('\t');
+        let index = fields.next()?;
+        (fields.next()? == name.trim()).then_some(index)
+    });
+    let (Some(index), Some(inputs)) = (index, system::output("pactl", &["list", "sink-inputs"]))
+    else {
+        return;
+    };
+    for id in strays(&inputs, index) {
+        system::succeeds("pactl", &["move-sink-input", &id, index]);
+    }
+}
+
 pub fn reconcile(config: &Config, peer: Option<Peer>) {
     let Some(list) = modules() else { return };
     let plays_here = config.output == config.role;
     // Solo se envía cuando la otra confirmó que ella es la salida: si las dos se
     // enviaran a la vez, el sonido daría vueltas.
     let send = config.audio && !plays_here && peer.is_some_and(|p| p.output == config.output);
+    if config.audio && plays_here {
+        follow_default();
+    }
     match config.role {
         Role::Pc => {
             speakers(&list, config.role, send);
@@ -176,6 +219,14 @@ pub fn status(config: &Config) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moves_only_the_remote_stream_that_is_elsewhere() {
+        let inputs = "Sink Input #2396\n\tSink: 52\n\t\tmedia.name = \"Tunnel for admin@archlinux\"\n\
+                      \nSink Input #3354\n\tSink: 52\n\t\tmedia.name = \"YouTube\"\n";
+        assert_eq!(strays(inputs, "3219"), ["2396"]);
+        assert!(strays(inputs, "52").is_empty());
+    }
 
     #[test]
     fn finds_modules_by_exact_argument() {

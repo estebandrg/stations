@@ -39,7 +39,13 @@ esac'
   fake $m pactl 'read -r vol mute <"$D/volume"
 changed() { echo "$1 $2" >"$D/volume"; echo "Event '"'"'change'"'"' on sink #1" >>"$D/events"; }
 case $1 in
-  list) cat "$D/modules" ;;
+  get-default-sink) echo auriculares ;;
+  list) case "$2 $3" in
+    "sink-inputs ") printf "Sink Input #7\n\tSink: %s\n\t\tmedia.name = \"Tunnel for x\"\n" "$(cat "$D/stream" 2>/dev/null || echo 52)" ;;
+    "short sinks") printf "52\tparlantes\n90\tauriculares\n" ;;
+    *) cat "$D/modules" ;;
+    esac ;;
+  move-sink-input) echo "$3" >"$D/stream" ;;
   load-module) shift; name=$1; shift; printf "%s\t%s\t%s\t\n" "$RANDOM" "$name" "$*" >>"$D/modules" ;;
   unload-module) sed -i "/^$2\t/d" "$D/modules" ;;
   get-sink-volume) echo "Volume: front-left: 0 / $vol% / 0 dB" ;;
@@ -106,6 +112,8 @@ turn pc 20 yes
 wait_for "silencio pc -> notebook" is "$tmp/notebook/volume" "20 yes"
 sleep 1
 is "$tmp/pc/volume" "20 yes" || fail "el volumen rebotó"
+
+wait_for "el audio remoto no siguió a la salida por defecto" is "$tmp/pc/stream" 90
 
 # Cambiar la salida desde la notebook la cambia en las dos y da vuelta el audio.
 has() { grep -q -- "$2" "$tmp/$1/modules"; }
