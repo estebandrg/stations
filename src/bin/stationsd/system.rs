@@ -4,7 +4,12 @@ use std::process::{Command, Stdio};
 
 /// Salida estándar si el programa termina bien.
 pub fn output(program: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(program)
+    let mut command = Command::new(program);
+    // pactl traduce su salida: se pide siempre en inglés para poder leerla.
+    if program == "pactl" {
+        command.env("LC_ALL", "C");
+    }
+    let out = command
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())

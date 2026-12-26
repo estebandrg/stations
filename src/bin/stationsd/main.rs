@@ -9,6 +9,7 @@ mod link;
 mod notifications;
 mod supervise;
 mod system;
+mod volume;
 
 use std::sync::Arc;
 use std::thread;
@@ -35,6 +36,10 @@ fn main() {
         let link = link.clone();
         thread::spawn(move || clipboard::watch(&link));
     }
+    {
+        let link = link.clone();
+        thread::spawn(move || volume::watch(&link));
+    }
     if link.config().role == Role::Notebook {
         let link = link.clone();
         thread::spawn(move || notifications::forward(&link));
@@ -57,6 +62,7 @@ fn main() {
             notify: config.notify,
         });
         audio::reconcile(&config);
+        volume::tick(&link);
         supervisor.tick(&paths, &config, link.connected());
         if let Err(error) = supervise::write_state(&paths, &config, &link) {
             eprintln!("no pude escribir el estado: {error}");

@@ -25,6 +25,7 @@ for m in pc notebook; do
   mkdir -p "$tmp/$m/bin" "$tmp/$m/config/stations" "$tmp/$m/run"
   printf 'ROLE=%s\nPEER=127.0.0.1\n' "$m" >"$tmp/$m/config/stations/config"
   echo inicial >"$tmp/$m/clip"
+  echo "100 no" >"$tmp/$m/volume"
   : >"$tmp/$m/dbus" >"$tmp/$m/shown"
   fake $m wl-paste 'case $1 in
   --watch) last=; while sleep 0.2; do now=$(cksum <"$D/clip"); [[ $now == "$last" ]] || echo data; last=$now; done ;;
@@ -34,9 +35,23 @@ esac'
   fake $m wl-copy 'cat >"$D/clip"'
   fake $m busctl 'exec tail -n +1 -f "$D/dbus"'
   fake $m notify-send 'printf "%s|" "$@" >>"$D/shown"; echo >>"$D/shown"'
-  fake $m pactl 'true'
+  : >"$tmp/$m/modules" >"$tmp/$m/events"
+  fake $m pactl 'read -r vol mute <"$D/volume"
+changed() { echo "$1 $2" >"$D/volume"; echo "Event '"'"'change'"'"' on sink #1" >>"$D/events"; }
+case $1 in
+  list) cat "$D/modules" ;;
+  load-module) shift; name=$1; shift; printf "%s\t%s\t%s\t\n" "$RANDOM" "$name" "$*" >>"$D/modules" ;;
+  unload-module) sed -i "/^$2\t/d" "$D/modules" ;;
+  get-sink-volume) echo "Volume: front-left: 0 / $vol% / 0 dB" ;;
+  get-sink-mute) echo "Mute: $mute" ;;
+  set-sink-volume) [[ $2 == stations_tunel ]] || changed "${3%\%}" "$mute" ;;
+  set-sink-mute) [[ $2 == stations_tunel ]] || changed "$vol" "$([[ $3 == 1 ]] && echo yes || echo no)" ;;
+  subscribe) exec tail -n0 -f "$D/events" ;;
+esac'
   fake $m systemctl 'true'
 done
+
+echo "40 no" >"$tmp/pc/volume"
 
 for m in pc notebook; do
   PATH="$tmp/$m/bin:$PATH" XDG_CONFIG_HOME="$tmp/$m/config" XDG_RUNTIME_DIR="$tmp/$m/run" \
@@ -70,6 +85,22 @@ is "$tmp/notebook/clip" "desde la pc" || fail "compartió una contraseña"
 
 echo '{"member":"Notify","payload":{"data":["Chat",0,"","-hola","mundo",[],{},-1]}}' >>"$tmp/notebook/dbus"
 wait_for "notificación" grep -qF -- 'notebook · Chat|--urgency|normal|--|-hola|mundo|' "$tmp/pc/shown"
+
+# Volumen: al conectar manda la PC y después se sigue en los dos sentidos.
+turn() { # máquina, volumen, silencio
+  echo "$2 $3" >"$tmp/$1/volume"
+  echo "Event 'change' on sink #1" >>"$tmp/$1/events"
+}
+wait_for "no creó la salida virtual" grep -q module-null-sink "$tmp/notebook/modules"
+wait_for "no la conectó al túnel" grep -q module-loopback "$tmp/notebook/modules"
+wait_for "volumen inicial" is "$tmp/notebook/volume" "40 no"
+is "$tmp/pc/volume" "40 no" || fail "la notebook pisó el volumen de la PC"
+turn notebook 65 no
+wait_for "volumen notebook -> pc" is "$tmp/pc/volume" "65 no"
+turn pc 20 yes
+wait_for "silencio pc -> notebook" is "$tmp/notebook/volume" "20 yes"
+sleep 1
+is "$tmp/pc/volume" "20 yes" || fail "el volumen rebotó"
 
 # Si se cae la notebook, la PC lo refleja.
 kill -- "-${pids[1]}"

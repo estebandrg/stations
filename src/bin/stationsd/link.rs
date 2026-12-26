@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, Role};
-use crate::{clipboard, notifications};
+use crate::{clipboard, notifications, volume};
 
 const PC_PORT: u16 = 4715;
 const FORWARD_PORT: u16 = 24715;
@@ -30,6 +30,11 @@ pub enum Msg {
         clip: bool,
         notify: bool,
     },
+    Volume {
+        percent: u32,
+        mute: bool,
+    },
+    VolumeRequest,
     Clip {
         mime: String,
         data: String,
@@ -49,6 +54,7 @@ pub struct Link {
     peer_flags: Mutex<(bool, bool)>,
     sessions: AtomicU64,
     pub clipboard: clipboard::Memory,
+    pub volume: volume::Memory,
 }
 
 impl Link {
@@ -59,6 +65,7 @@ impl Link {
             peer_flags: Mutex::new((false, false)),
             sessions: AtomicU64::new(0),
             clipboard: clipboard::Memory::default(),
+            volume: volume::Memory::default(),
         }
     }
 
@@ -96,6 +103,8 @@ impl Link {
         let config = self.config();
         match msg {
             Msg::Hello { .. } => {}
+            Msg::Volume { percent, mute } => volume::apply(self, percent, mute),
+            Msg::VolumeRequest => volume::answer(self),
             Msg::Ping { clip, notify } => *self.peer_flags.lock().unwrap() = (clip, notify),
             Msg::Clip { mime, data } if config.clip => {
                 clipboard::apply(&self.clipboard, &mime, &data)

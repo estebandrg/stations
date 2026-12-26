@@ -20,6 +20,7 @@ PAIR_PORT=4243
 KVM_PORT=4242
 
 SINK=pc_parlantes
+TUNNEL=stations_tunel
 SOURCE=mic_notebook
 
 die() { echo "Error: $*" >&2; exit 1; }
@@ -214,7 +215,10 @@ tunnel_off() { unload "module-tunnel-$1" "$1_name=$2"; }
 audio_cleanup() {
   server_off
   tunnel_off source "$SOURCE"
+  unload module-loopback "sink=$TUNNEL"
+  tunnel_off sink "$TUNNEL"
   tunnel_off sink "$SINK"
+  unload module-null-sink "sink_name=$SINK"
 }
 
 # --- acciones --------------------------------------------------------------
