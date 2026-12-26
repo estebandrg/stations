@@ -21,6 +21,13 @@ Item {
         setter.running = true;
     }
 
+    function switchOutput() {
+        if (!svc.configured || setter.running)
+            return;
+        setter.command = [svc.ctl, "output", svc.values.output === "notebook" ? "pc" : "notebook"];
+        setter.running = true;
+    }
+
     function refresh() {
         if (svc.ctl !== "" && !reader.running)
             reader.running = true;

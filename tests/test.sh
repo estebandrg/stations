@@ -59,6 +59,13 @@ if [[ -x $ROOT/target/release/stationsd ]]; then
   systemd-analyze --user verify "$UNIT_DIR"/stations-{daemon,link}.service || fail "unidades inválidas"
 fi
 
+# La salida de audio se guarda y por defecto es la PC.
+ROLE=pc PEER="" SIDE=left
+save_config
+load_config && [[ $OUTPUT == pc ]] || fail "salida por defecto"
+cmd_output notebook
+load_config && [[ $OUTPUT == notebook ]] || fail "no guarda la salida"
+
 # Estado sin daemon.
 XDG_RUNTIME_DIR=$tmp/run cmd_state | grep -qx 'daemon=down' || fail "estado sin daemon"
 

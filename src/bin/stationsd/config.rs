@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Role {
     Pc,
     Notebook,
@@ -21,6 +22,8 @@ pub struct Config {
     pub role: Role,
     pub peer: String,
     pub side: String,
+    /// Máquina por la que suenan las dos.
+    pub output: Role,
     pub kvm: bool,
     pub audio: bool,
     pub mic: bool,
@@ -76,6 +79,10 @@ impl Config {
             role,
             peer: peer.into(),
             side: get("SIDE").unwrap_or("right").into(),
+            output: match get("OUTPUT") {
+                Some("notebook") => Role::Notebook,
+                _ => Role::Pc,
+            },
             kvm: flag("KVM"),
             audio: flag("AUDIO"),
             mic: flag("MIC"),

@@ -7,6 +7,7 @@ mod config;
 mod discovery;
 mod link;
 mod notifications;
+mod output;
 mod supervise;
 mod system;
 mod volume;
@@ -53,16 +54,17 @@ fn main() {
     let mut supervisor = supervise::Supervisor::default();
     loop {
         // Se relee en cada vuelta para aplicar lo que cambie el menú o el widget.
-        if let Some(config) = Config::load(&paths) {
-            link.set_config(config);
-        }
+        output::tick(&link, &paths);
         let config = link.config();
+        audio::reconcile(&config, link.peer());
+        volume::tick(&link);
+        // Después de ajustar el audio: el Ping confirma a la otra que ya puede enviar.
         link.send(&Msg::Ping {
             clip: config.clip,
             notify: config.notify,
+            mic: config.mic,
+            output: config.output,
         });
-        audio::reconcile(&config);
-        volume::tick(&link);
         supervisor.tick(&paths, &config, link.connected());
         if let Err(error) = supervise::write_state(&paths, &config, &link) {
             eprintln!("no pude escribir el estado: {error}");

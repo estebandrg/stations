@@ -2,15 +2,23 @@
 //! por el túnel SSH.
 
 use crate::config::{Config, Role};
+use crate::link::Peer;
 use crate::system;
 
 const PULSE_PORT: u16 = 4713;
 const FWD_AUDIO: u16 = 24713;
 const FWD_MIC: u16 = 24714;
-pub const SINK: &str = "pc_parlantes";
 pub const SOURCE: &str = "mic_notebook";
-/// Túnel real detrás de `pc_parlantes`, siempre al 100%.
+/// Túnel real detrás de la salida virtual, siempre al 100%.
 const TUNNEL: &str = "stations_tunel";
+
+/// Salida virtual de la máquina que envía: representa a los parlantes de la otra.
+pub fn front(role: Role) -> &'static str {
+    match role {
+        Role::Pc => "notebook_parlantes",
+        Role::Notebook => "pc_parlantes",
+    }
+}
 
 /// Ids de los módulos cargados con ese nombre y ese argumento.
 pub fn module_ids(list: &str, module: &str, argument: &str) -> Vec<String> {
@@ -77,27 +85,32 @@ fn microphone(list: &str, wanted: bool) {
     }
 }
 
-/// En la notebook: `pc_parlantes` es una salida virtual cuyo volumen solo es el
-/// número sincronizado; su sonido pasa sin atenuar al túnel.
-fn speakers(list: &str, wanted: bool) {
-    let front = format!("sink_name={SINK}");
+/// En la máquina que no suena: una salida virtual cuyo volumen solo es el número
+/// sincronizado, y su sonido pasa sin atenuar al túnel hacia la otra.
+fn speakers(list: &str, role: Role, wanted: bool) {
+    let sink = front(role);
+    let port = match role {
+        Role::Pc => FWD_MIC, // el mismo reenvío que usa el micrófono
+        Role::Notebook => FWD_AUDIO,
+    };
+    let virtual_sink = format!("sink_name={sink}");
     let tunnel = format!("sink_name={TUNNEL}");
     let loopback = format!("sink={TUNNEL}");
     // Versiones anteriores llamaban pc_parlantes al propio túnel.
-    unload(list, "module-tunnel-sink", &front);
-    if !wanted || !alive(FWD_AUDIO) {
+    unload(list, "module-tunnel-sink", &virtual_sink);
+    if !wanted || !alive(port) {
         unload(list, "module-loopback", &loopback);
         unload(list, "module-tunnel-sink", &tunnel);
-        unload(list, "module-null-sink", &front);
+        unload(list, "module-null-sink", &virtual_sink);
         return;
     }
     let created = load(
         list,
         "module-null-sink",
-        &front,
+        &virtual_sink,
         &["sink_properties=monitor.channel-volumes=false"],
     );
-    let server = format!("server=tcp:127.0.0.1:{FWD_AUDIO}");
+    let server = format!("server=tcp:127.0.0.1:{port}");
     if load(list, "module-tunnel-sink", &tunnel, &[&server]) {
         std::thread::sleep(std::time::Duration::from_secs(1));
         system::succeeds("pactl", &["set-sink-volume", TUNNEL, "100%"]);
@@ -106,7 +119,7 @@ fn speakers(list: &str, wanted: bool) {
         unload(list, "module-loopback", &loopback);
     }
     let Some(list) = modules() else { return };
-    let source = format!("source={SINK}.monitor");
+    let source = format!("source={sink}.monitor");
     load(
         &list,
         "module-loopback",
@@ -119,40 +132,45 @@ fn speakers(list: &str, wanted: bool) {
         ],
     );
     if created {
-        system::succeeds("pactl", &["set-default-sink", SINK]);
+        system::succeeds("pactl", &["set-default-sink", sink]);
     }
 }
 
-pub fn reconcile(config: &Config) {
+pub fn reconcile(config: &Config, peer: Option<Peer>) {
     let Some(list) = modules() else { return };
+    let plays_here = config.output == config.role;
+    // Solo se envía cuando la otra confirmó que ella es la salida: si las dos se
+    // enviaran a la vez, el sonido daría vueltas.
+    let send = config.audio && !plays_here && peer.is_some_and(|p| p.output == config.output);
     match config.role {
         Role::Pc => {
-            server(&list, config.audio);
-            microphone(&list, config.mic);
+            speakers(&list, config.role, send);
+            server(&list, config.audio && plays_here);
+            microphone(&list, config.mic && peer.is_some_and(|p| p.mic));
         }
         Role::Notebook => {
-            server(&list, config.mic);
-            speakers(&list, config.audio);
+            speakers(&list, config.role, send);
+            server(&list, config.mic || (config.audio && plays_here));
         }
     }
 }
 
 /// (audio, micrófono) funcionando según lo que está cargado.
-pub fn status(role: Role) -> (bool, bool) {
+pub fn status(config: &Config) -> (bool, bool) {
     let list = modules().unwrap_or_default();
     let loaded = |module: &str, argument: String| !module_ids(&list, module, &argument).is_empty();
     let server = loaded("module-native-protocol-tcp", format!("port={PULSE_PORT}"));
-    match role {
-        Role::Pc => (
-            server,
-            loaded("module-tunnel-source", format!("source_name={SOURCE}")),
-        ),
-        Role::Notebook => {
-            let speakers = loaded("module-tunnel-sink", format!("sink_name={TUNNEL}"))
-                && loaded("module-loopback", format!("sink={TUNNEL}"));
-            (speakers, server)
-        }
-    }
+    let audio = if config.output == config.role {
+        server
+    } else {
+        loaded("module-tunnel-sink", format!("sink_name={TUNNEL}"))
+            && loaded("module-loopback", format!("sink={TUNNEL}"))
+    };
+    let mic = match config.role {
+        Role::Pc => loaded("module-tunnel-source", format!("source_name={SOURCE}")),
+        Role::Notebook => config.mic && server,
+    };
+    (audio, mic)
 }
 
 #[cfg(test)]

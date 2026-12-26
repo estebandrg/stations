@@ -22,6 +22,7 @@ pub struct State {
     pub role: String,
     pub peer: String,
     pub side: String,
+    pub output: String,
     pub peer_up: bool,
     pub daemon: bool,
     pub paired: bool,
@@ -33,6 +34,19 @@ pub struct State {
 }
 
 impl State {
+    pub fn plays_on_notebook(&self) -> bool {
+        self.output == "notebook"
+    }
+
+    /// La otra opción de salida de audio.
+    pub fn other_output(&self) -> &'static str {
+        if self.plays_on_notebook() {
+            "pc"
+        } else {
+            "notebook"
+        }
+    }
+
     /// Los controles, en el orden en que se muestran: nombre, etiqueta y estado.
     pub fn features(&self) -> [(&'static str, &'static str, Health); 5] {
         [
@@ -57,6 +71,7 @@ impl State {
             role: get("role").into(),
             peer: get("peer").into(),
             side: get("side").into(),
+            output: get("output").into(),
             peer_up: get("peer_up") == "ok",
             daemon: get("daemon") == "ok",
             paired: get("paired") == "yes",

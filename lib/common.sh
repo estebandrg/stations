@@ -19,7 +19,8 @@ BEACON_PORT=4716     # anuncio si cambia la IP
 PAIR_PORT=4243
 KVM_PORT=4242
 
-SINK=pc_parlantes
+SINK=pc_parlantes            # salida virtual en la notebook
+PC_SINK=notebook_parlantes   # salida virtual en la PC
 TUNNEL=stations_tunel
 SOURCE=mic_notebook
 
@@ -37,11 +38,11 @@ valid_ip() {
 
 load_config() {
   [[ -f $CONF ]] || return 1
-  ROLE="" PEER="" SIDE=right KVM=on AUDIO=on MIC=on CLIP=on NOTIFY=on
+  ROLE="" PEER="" SIDE=right KVM=on AUDIO=on MIC=on CLIP=on NOTIFY=on OUTPUT=pc
   local k v
   while IFS='=' read -r k v; do
     case $k in
-      ROLE | PEER | SIDE | KVM | AUDIO | MIC | CLIP | NOTIFY) printf -v "$k" '%s' "$v" ;;
+      ROLE | PEER | SIDE | KVM | AUDIO | MIC | CLIP | NOTIFY | OUTPUT) printf -v "$k" '%s' "$v" ;;
     esac
   done <"$CONF"
   # PEER queda vacío hasta vincular.
@@ -51,7 +52,8 @@ load_config() {
 save_config() {
   mkdir -p "$DIR"
   printf '%s=%s\n' ROLE "$ROLE" PEER "$PEER" SIDE "$SIDE" \
-    KVM "$KVM" AUDIO "$AUDIO" MIC "$MIC" CLIP "$CLIP" NOTIFY "$NOTIFY" >"$CONF"
+    KVM "$KVM" AUDIO "$AUDIO" MIC "$MIC" CLIP "$CLIP" NOTIFY "$NOTIFY" \
+    OUTPUT "${OUTPUT:-pc}" >"$CONF"
 }
 
 opposite() {
@@ -67,13 +69,20 @@ cmd_setup() { # rol, lado, IP de la otra (opcional: al vincular se busca sola)
   [[ ${1:-} == pc || ${1:-} == notebook ]] || die "rol: pc o notebook"
   [[ ${2:-} =~ ^(left|right|top|bottom)$ ]] || die "lado: left, right, top o bottom"
   [[ -z ${3:-} ]] || valid_ip "$3" || die "IP no válida"
-  load_config || { PEER="" KVM=on AUDIO=on MIC=on CLIP=on NOTIFY=on; }
+  load_config || { PEER="" KVM=on AUDIO=on MIC=on CLIP=on NOTIFY=on OUTPUT=pc; }
   ROLE=$1 SIDE=$2 PEER=${3:-$PEER}
   save_config
   write_lan_mouse_config
   write_units
   # Sin vincular no hay nada que levantar todavía.
   if [[ -f $DIR/peer_fingerprint ]]; then apply_services; fi
+}
+
+cmd_output() { # pc|notebook: por dónde suenan las dos
+  [[ ${1:-} == pc || ${1:-} == notebook ]] || die "salida: pc o notebook"
+  load_config || die "Primero configurá: stations setup"
+  OUTPUT=$1
+  save_config
 }
 
 set_peer() { # la IP cambió; lo llama el daemon, que no se reinicia a sí mismo
@@ -219,6 +228,7 @@ audio_cleanup() {
   tunnel_off sink "$TUNNEL"
   tunnel_off sink "$SINK"
   unload module-null-sink "sink_name=$SINK"
+  unload module-null-sink "sink_name=$PC_SINK"
 }
 
 # --- acciones --------------------------------------------------------------
@@ -254,6 +264,7 @@ cmd_state() {
     return 0
   fi
   local paired=no flag
+  echo "output=$OUTPUT"
   [[ -f $DIR/peer_fingerprint ]] && paired=yes
   printf '%s\n' configured=yes "role=$ROLE" "peer=$PEER" "side=$SIDE" "paired=$paired" \
     peer_up=down link=down daemon=down

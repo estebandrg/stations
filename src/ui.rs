@@ -16,13 +16,13 @@ pub fn draw(f: &mut Frame, app: &App) {
     let [area] = Layout::horizontal([Constraint::Max(68)])
         .flex(Flex::Center)
         .areas(f.area());
-    let [area] = Layout::vertical([Constraint::Max(20)])
+    let [area] = Layout::vertical([Constraint::Max(21)])
         .flex(Flex::Center)
         .areas(area);
     let [header, link, list, footer] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Length(9),
-        Constraint::Min(7),
+        Constraint::Min(8),
         Constraint::Length(2),
     ])
     .areas(area);
@@ -130,7 +130,15 @@ fn draw_link(f: &mut Frame, area: Rect, tick: usize, state: &State) {
     // Sentido de cada dato: hacia la notebook, hacia la PC o ambos.
     for (label, health, flow) in [
         ("teclado y mouse", state.kvm, Flow::Right),
-        ("audio", state.audio, Flow::Left),
+        (
+            "audio",
+            state.audio,
+            if state.plays_on_notebook() {
+                Flow::Right
+            } else {
+                Flow::Left
+            },
+        ),
         ("micrófono", state.mic, Flow::Left),
         ("portapapeles", state.clip, Flow::Both),
         ("notificaciones", state.notify, Flow::Left),
@@ -173,7 +181,7 @@ fn wire(label: &str, health: Health, flow: Flow, width: usize, tick: usize) -> S
 }
 
 fn draw_list(f: &mut Frame, area: Rect, selected: usize, state: &State) {
-    let lines: Vec<Line> = state
+    let mut lines: Vec<Line> = state
         .features()
         .iter()
         .enumerate()
@@ -202,6 +210,21 @@ fn draw_list(f: &mut Frame, area: Rect, selected: usize, state: &State) {
             ])
         })
         .collect();
+    let active = selected == 5;
+    let device = if state.plays_on_notebook() {
+        "‹ Notebook ›"
+    } else {
+        "‹ PC ›"
+    };
+    let mut name = Span::from(format!("{:<20}", "Salida de audio"));
+    if active {
+        name = name.add_modifier(Modifier::BOLD);
+    }
+    lines.push(Line::from(vec![
+        Span::from(if active { "▌ " } else { "  " }).fg(ACCENT),
+        name,
+        Span::from(device).fg(ACCENT),
+    ]));
     f.render_widget(Paragraph::new(lines).block(panel("Controles")), area);
 }
 
@@ -212,9 +235,10 @@ fn draw_footer(f: &mut Frame, area: Rect, app: &App) {
     let mut spans = Vec::new();
     for (key, label) in [
         ("␣", "on/off"),
+        ("s", "salida"),
         ("v", "vincular"),
         ("c", "config"),
-        ("d", "diagnóstico"),
+        ("d", "diag"),
         ("u", "quitar"),
         ("q", "salir"),
     ] {

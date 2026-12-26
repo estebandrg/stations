@@ -36,6 +36,33 @@ Column {
         font.pixelSize: 12 * root.s
     }
 
+    Item {
+        width: root.width
+        height: 24 * root.s
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Salida de audio"
+            color: Theme.bright
+            font.family: Theme.font
+            font.pixelSize: 13 * root.s
+        }
+
+        Text {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.values.output === "notebook" ? "‹ Notebook ›" : "‹ PC ›"
+            color: Theme.accent
+            font.family: Theme.font
+            font.pixelSize: 12 * root.s
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: if (root.service) root.service.switchOutput()
+        }
+    }
+
     Repeater {
         model: [
             { key: "kvm", label: "Teclado y mouse" },

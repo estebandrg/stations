@@ -1,5 +1,5 @@
-//! Un solo volumen: el de la salida por defecto de la PC, que la notebook ve y
-//! controla en `pc_parlantes`. La PC manda al conectar.
+//! Un solo volumen: el de la salida por defecto de la máquina que suena, que la
+//! otra ve y controla en su salida virtual. Al empezar manda la que suena.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use crate::audio::SINK;
-use crate::config::Role;
+use crate::audio;
+use crate::config::Config;
 use crate::link::{Link, Msg};
 use crate::system;
 
@@ -21,15 +21,20 @@ pub struct Memory(Mutex<State>);
 struct State {
     /// Último valor visto o aplicado: (porcentaje, silenciado).
     last: Option<(u32, bool)>,
-    /// La notebook no envía nada hasta haber copiado el volumen de la PC, para
-    /// que una salida recién creada (al 100%) no lo pise.
+    /// Quien envía audio no manda volumen hasta haber copiado el de la que
+    /// suena, para que una salida recién creada (al 100%) no lo pise.
     synced: bool,
 }
 
-fn target(role: Role) -> &'static str {
-    match role {
-        Role::Pc => "@DEFAULT_SINK@",
-        Role::Notebook => SINK,
+fn sends(config: &Config) -> bool {
+    config.role != config.output
+}
+
+fn target(config: &Config) -> &'static str {
+    if sends(config) {
+        audio::front(config.role)
+    } else {
+        "@DEFAULT_SINK@"
     }
 }
 
@@ -39,12 +44,12 @@ pub fn percent(text: &str) -> Option<u32> {
         .find_map(|w| w.strip_suffix('%')?.parse().ok())
 }
 
-fn read(role: Role) -> Option<(u32, bool)> {
+fn read(config: &Config) -> Option<(u32, bool)> {
     let volume = percent(&system::output(
         "pactl",
-        &["get-sink-volume", target(role)],
+        &["get-sink-volume", target(config)],
     )?)?;
-    let mute = system::output("pactl", &["get-sink-mute", target(role)])?;
+    let mute = system::output("pactl", &["get-sink-mute", target(config)])?;
     Some((volume, mute.trim().ends_with("yes")))
 }
 
@@ -56,10 +61,10 @@ fn publish(link: &Link, force: bool) {
     }
     // El candado se mantiene al leer para no cruzarse con `apply`.
     let mut state = link.volume.0.lock().unwrap();
-    if config.role == Role::Notebook && !state.synced {
+    if sends(&config) && !state.synced {
         return;
     }
-    let Some(now) = read(config.role) else { return };
+    let Some(now) = read(&config) else { return };
     if force || state.last != Some(now) {
         state.last = Some(now);
         link.send(&Msg::Volume {
@@ -69,9 +74,9 @@ fn publish(link: &Link, force: bool) {
     }
 }
 
-/// La PC responde a la notebook con su volumen actual.
+/// La máquina que suena responde con su volumen actual.
 pub fn answer(link: &Link) {
-    if link.config().role == Role::Pc {
+    if !sends(&link.config()) {
         publish(link, true);
     }
 }
@@ -82,7 +87,7 @@ pub fn apply(link: &Link, percent: u32, mute: bool) {
         return;
     }
     let percent = percent.min(MAX_PERCENT);
-    let sink = target(config.role);
+    let sink = target(&config);
     let mut state = link.volume.0.lock().unwrap();
     state.last = Some((percent, mute));
     let volume = format!("{percent}%");
@@ -94,13 +99,11 @@ pub fn apply(link: &Link, percent: u32, mute: bool) {
     state.synced |= done;
 }
 
-/// En cada vuelta: la notebook pide el volumen hasta tenerlo.
+/// En cada vuelta: quien envía pide el volumen hasta tenerlo.
 pub fn tick(link: &Link) {
     let config = link.config();
-    if config.role != Role::Notebook {
-        return;
-    }
-    let ready = config.audio && link.connected() && read(config.role).is_some();
+    let agreed = link.peer().is_some_and(|p| p.output == config.output);
+    let ready = sends(&config) && config.audio && agreed && read(&config).is_some();
     let mut state = link.volume.0.lock().unwrap();
     if !ready {
         state.synced = false;

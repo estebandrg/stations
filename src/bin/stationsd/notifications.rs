@@ -55,7 +55,7 @@ pub fn forward(link: &Link) {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                     if let Some(msg) = parse(&line)
                         && link.config().notify
-                        && link.peer_flags().1
+                        && link.peer().is_some_and(|p| p.notify)
                     {
                         link.send(&msg);
                     }

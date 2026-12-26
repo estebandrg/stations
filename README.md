@@ -6,8 +6,8 @@ PipeWire y Ryoku:
 | Qué | Sentido |
 | --- | --- |
 | Teclado y mouse | la PC controla la notebook |
-| Audio | la notebook suena en la PC |
-| Volumen y silencio | uno solo, el de la PC, desde cualquiera de las dos |
+| Audio | las dos suenan por la PC o por la notebook, a elección |
+| Volumen y silencio | uno solo, el de la máquina que suena, desde cualquiera |
 | Micrófono | la PC usa el de la notebook |
 | Portapapeles (texto e imágenes PNG) | en los dos |
 | Notificaciones | las de la notebook aparecen en la PC |
@@ -41,7 +41,9 @@ Para repetirlo, tecla `v` en las dos. Si la red bloquea la difusión:
 
 - Cada función necesita estar activada en las dos máquinas.
 - El volumen se sincroniza junto con el audio, mientras la notebook use la salida
-  `pc_parlantes`. No toques `stations_tunel`: es el túnel, siempre al 100%.
+  virtual (`pc_parlantes` o `notebook_parlantes`). No toques `stations_tunel`.
+- Salida de audio: tecla `s`, el widget o `stations output pc|notebook`. Cambia en
+  las dos; al reconectar manda lo que diga la PC.
 - Widget de Ryoku: `install.sh` instala el plugin `stations`, como widget de
   escritorio. También sirve de popout y en la barra (QS Bar o Karuma).
 - Si el mouse queda trabado: Ctrl+Shift+Super+Alt (lado izquierdo).

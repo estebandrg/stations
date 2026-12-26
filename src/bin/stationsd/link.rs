@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, Role};
-use crate::{clipboard, notifications, volume};
+use crate::{clipboard, notifications, output, volume};
 
 const PC_PORT: u16 = 4715;
 const FORWARD_PORT: u16 = 24715;
@@ -29,6 +29,11 @@ pub enum Msg {
     Ping {
         clip: bool,
         notify: bool,
+        mic: bool,
+        output: Role,
+    },
+    Output {
+        output: Role,
     },
     Volume {
         percent: u32,
@@ -47,14 +52,24 @@ pub enum Msg {
     },
 }
 
+/// Lo último que dijo la otra máquina.
+#[derive(Clone, Copy)]
+pub struct Peer {
+    pub clip: bool,
+    pub notify: bool,
+    pub mic: bool,
+    /// La salida con la que ya ajustó su audio.
+    pub output: Role,
+}
+
 pub struct Link {
     config: RwLock<Config>,
     writer: Mutex<Option<(u64, TcpStream)>>,
-    /// Lo que la otra máquina tiene activado: (portapapeles, notificaciones).
-    peer_flags: Mutex<(bool, bool)>,
+    peer: Mutex<Option<Peer>>,
     sessions: AtomicU64,
     pub clipboard: clipboard::Memory,
     pub volume: volume::Memory,
+    pub output: output::Memory,
 }
 
 impl Link {
@@ -62,10 +77,11 @@ impl Link {
         Link {
             config: RwLock::new(config),
             writer: Mutex::new(None),
-            peer_flags: Mutex::new((false, false)),
+            peer: Mutex::new(None),
             sessions: AtomicU64::new(0),
             clipboard: clipboard::Memory::default(),
             volume: volume::Memory::default(),
+            output: output::Memory::default(),
         }
     }
 
@@ -81,8 +97,8 @@ impl Link {
         self.writer.lock().unwrap().is_some()
     }
 
-    pub fn peer_flags(&self) -> (bool, bool) {
-        *self.peer_flags.lock().unwrap()
+    pub fn peer(&self) -> Option<Peer> {
+        *self.peer.lock().unwrap()
     }
 
     pub fn send(&self, msg: &Msg) {
@@ -105,7 +121,20 @@ impl Link {
             Msg::Hello { .. } => {}
             Msg::Volume { percent, mute } => volume::apply(self, percent, mute),
             Msg::VolumeRequest => volume::answer(self),
-            Msg::Ping { clip, notify } => *self.peer_flags.lock().unwrap() = (clip, notify),
+            Msg::Ping {
+                clip,
+                notify,
+                mic,
+                output,
+            } => {
+                *self.peer.lock().unwrap() = Some(Peer {
+                    clip,
+                    notify,
+                    mic,
+                    output,
+                })
+            }
+            Msg::Output { output } => output::receive(self, output),
             Msg::Clip { mime, data } if config.clip => {
                 clipboard::apply(&self.clipboard, &mime, &data)
             }
@@ -159,11 +188,6 @@ fn session(link: &Link, stream: TcpStream, initiator: bool) -> io::Result<()> {
     if let Some((_, old)) = link.writer.lock().unwrap().replace((id, writer)) {
         let _ = old.shutdown(Shutdown::Both);
     }
-    let config = link.config();
-    link.send(&Msg::Ping {
-        clip: config.clip,
-        notify: config.notify,
-    });
 
     let result = loop {
         match read_line(&mut reader) {
@@ -178,6 +202,7 @@ fn session(link: &Link, stream: TcpStream, initiator: bool) -> io::Result<()> {
     let mut current = link.writer.lock().unwrap();
     if current.as_ref().is_some_and(|(n, _)| *n == id) {
         *current = None;
+        *link.peer.lock().unwrap() = None;
     }
     result
 }

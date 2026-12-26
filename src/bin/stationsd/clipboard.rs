@@ -111,7 +111,8 @@ pub fn watch(link: &Link) {
                         continue;
                     };
                     let new = link.clipboard.is_new(&data);
-                    if new && !startup && link.config().clip && link.peer_flags().0 {
+                    if new && !startup && link.config().clip && link.peer().is_some_and(|p| p.clip)
+                    {
                         link.send(&Msg::Clip {
                             mime,
                             data: BASE64_STANDARD.encode(data),

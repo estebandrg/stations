@@ -111,16 +111,19 @@ fn health(enabled: bool, working: bool) -> &'static str {
 
 pub fn write_state(paths: &Paths, config: &Config, link: &Link) -> io::Result<()> {
     let connected = link.connected();
-    let (peer_clip, peer_notify) = link.peer_flags();
-    let (audio_up, mic_up) = audio::status(config.role);
+    let peer = link.peer();
+    let peer_clip = peer.is_some_and(|p| p.clip);
+    let peer_notify = peer.is_some_and(|p| p.notify);
+    let (audio_up, mic_up) = audio::status(config);
     let peer_up = connected || system::succeeds("ping", &["-c1", "-W1", &config.peer]);
     let paired = paths.config.join("peer_fingerprint").exists();
     let text = format!(
-        "configured=yes\nrole={}\npeer={}\nside={}\npaired={}\npeer_up={}\nlink={}\ndaemon=ok\n\
+        "configured=yes\nrole={}\npeer={}\nside={}\noutput={}\npaired={}\npeer_up={}\nlink={}\ndaemon=ok\n\
          kvm={}\naudio={}\nmic={}\nclip={}\nnotify={}\n",
         config.role.name(),
         config.peer,
         config.side,
+        config.output.name(),
         if paired { "yes" } else { "no" },
         health(true, peer_up),
         health(true, connected),

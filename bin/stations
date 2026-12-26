@@ -14,6 +14,7 @@ uso: stations [comando]
   setup ROL LADO [IP]        configurar (pc|notebook, left|right|top|bottom)
   pair                       vincular con la otra máquina
   on|off kvm|audio|mic|clip|notify   activar o desactivar
+  output pc|notebook         por qué máquina suenan las dos
   doctor                     diagnóstico
   uninstall                  quitar servicios y configuración
 TXT
@@ -32,6 +33,7 @@ case ${1:-} in
   pair) cmd_pair ;;
   doctor) cmd_doctor ;;
   uninstall) cmd_uninstall "${2:-}" ;;
+  output) cmd_output "${2:-}" ;;
   set-peer) set_peer "${2:-}" ;;
   audio-cleanup) audio_cleanup ;;
   tunnel) cmd_tunnel ;;

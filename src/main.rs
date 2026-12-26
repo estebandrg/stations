@@ -107,6 +107,13 @@ impl App {
         self.run("Aplicando", &[verb, name]);
     }
 
+    fn switch_output(&mut self) {
+        if let Some(s) = self.state.as_ref().filter(|s| s.configured) {
+            let other = s.other_output();
+            self.run("Cambiando salida", &["output", other]);
+        }
+    }
+
     fn start_pair(&mut self) {
         self.pairs += 1;
         match backend::pair(self.tx.clone(), self.pairs) {
@@ -177,9 +184,11 @@ impl App {
         match &mut self.screen {
             Screen::Main => match key {
                 KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
-                KeyCode::Up | KeyCode::Char('k') => self.selected = (self.selected + 4) % 5,
-                KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1) % 5,
+                KeyCode::Up | KeyCode::Char('k') => self.selected = (self.selected + 5) % 6,
+                KeyCode::Down | KeyCode::Char('j') => self.selected = (self.selected + 1) % 6,
+                KeyCode::Enter | KeyCode::Char(' ') if self.selected == 5 => self.switch_output(),
                 KeyCode::Enter | KeyCode::Char(' ') => self.toggle(),
+                KeyCode::Char('s') => self.switch_output(),
                 KeyCode::Char('v') if self.state.as_ref().is_some_and(|s| s.configured) => {
                     self.start_pair()
                 }

@@ -53,16 +53,21 @@ done
 
 echo "40 no" >"$tmp/pc/volume"
 
+# Lo que el daemon llama para guardar la salida que le pide la otra máquina.
+for m in pc notebook; do
+  fake $m stations '[[ $1 == output ]] && sed -i "/^OUTPUT=/d" "$D/config/stations/config" && echo "OUTPUT=$2" >>"$D/config/stations/config"'
+done
+
 for m in pc notebook; do
   PATH="$tmp/$m/bin:$PATH" XDG_CONFIG_HOME="$tmp/$m/config" XDG_RUNTIME_DIR="$tmp/$m/run" \
-    STATIONS_LINK_PORT=47150 STATIONS_FORWARD_PORT=47150 setsid "$daemon" >"$tmp/$m/log" 2>&1 &
+    STATIONS_BACKEND="$tmp/$m/bin/stations" STATIONS_LINK_PORT=47150 STATIONS_FORWARD_PORT=47150 setsid "$daemon" >"$tmp/$m/log" 2>&1 &
   pids+=($!)
 done
 
 wait_for() { # descripción, comando
   local what=$1 i
   shift
-  for i in {1..60}; do "$@" && return 0; sleep 0.25; done
+  for i in {1..80}; do "$@" && return 0; sleep 0.25; done
   fail "$what"
 }
 is() { [[ $(cat "$1" 2>/dev/null) == "$2" ]]; }
@@ -101,6 +106,25 @@ turn pc 20 yes
 wait_for "silencio pc -> notebook" is "$tmp/notebook/volume" "20 yes"
 sleep 1
 is "$tmp/pc/volume" "20 yes" || fail "el volumen rebotó"
+
+# Cambiar la salida desde la notebook la cambia en las dos y da vuelta el audio.
+has() { grep -q -- "$2" "$tmp/$1/modules"; }
+hasnt() { ! has "$@"; }
+echo "OUTPUT=notebook" >>"$tmp/notebook/config/stations/config"
+wait_for "la PC no se enteró" grep -qx OUTPUT=notebook "$tmp/pc/config/stations/config"
+wait_for "la PC no envía" has pc sink_name=notebook_parlantes
+wait_for "la notebook sigue enviando" hasnt notebook module-loopback
+wait_for "la notebook no recibe" has notebook module-native-protocol-tcp
+wait_for "la PC sigue recibiendo" hasnt pc module-native-protocol-tcp
+wait_for "volumen de la nueva salida" is "$tmp/pc/volume" "20 yes"
+turn pc 55 no
+wait_for "volumen pc -> notebook" is "$tmp/notebook/volume" "55 no"
+
+# Y de vuelta desde la PC.
+sed -i 's/^OUTPUT=.*/OUTPUT=pc/' "$tmp/pc/config/stations/config"
+wait_for "no volvió la salida" grep -qx OUTPUT=pc "$tmp/notebook/config/stations/config"
+wait_for "la notebook no retomó" has notebook module-loopback
+wait_for "la PC no dejó de enviar" hasnt pc module-loopback
 
 # Si se cae la notebook, la PC lo refleja.
 kill -- "-${pids[1]}"
