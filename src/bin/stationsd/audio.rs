@@ -139,9 +139,17 @@ fn speakers(list: &str, role: Role, wanted: bool) {
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub struct Stray {
+    /// Id de `pactl`, para moverlo.
+    pub input: String,
+    /// Id del nodo de PipeWire, para destruirlo si no se deja mover.
+    pub node: Option<String>,
+}
+
 /// Sonido que llega de la otra máquina y no está en la salida `default`, según
 /// `pactl list sink-inputs`.
-pub fn strays(inputs: &str, default: &str) -> Vec<String> {
+pub fn strays(inputs: &str, default: &str) -> Vec<Stray> {
     inputs
         .split("Sink Input #")
         .filter_map(|block| {
@@ -151,13 +159,21 @@ pub fn strays(inputs: &str, default: &str) -> Vec<String> {
                 .lines()
                 .find_map(|l| l.trim().strip_prefix("Sink: "))?;
             let remote = block.contains("media.name = \"Tunnel for ");
-            (remote && sink != default).then(|| id.to_string())
+            (remote && sink != default).then(|| Stray {
+                input: id.to_string(),
+                node: block.lines().find_map(|l| {
+                    let value = l.trim().strip_prefix("object.id = ")?;
+                    Some(value.trim_matches('"').to_string())
+                }),
+            })
         })
         .collect()
 }
 
 /// El canal que llega de la otra máquina no sigue solo a la salida por defecto
-/// (por ejemplo, al conectar auriculares): hay que moverlo.
+/// (por ejemplo, al conectar auriculares): hay que moverlo. PipeWire suele
+/// crearlo con `node.dont-reconnect` y rechaza moverlo; entonces se destruye y la
+/// otra máquina lo recrea, ya en la salida por defecto.
 fn follow_default() {
     let Some(name) = system::output("pactl", &["get-default-sink"]) else {
         return;
@@ -174,8 +190,13 @@ fn follow_default() {
     else {
         return;
     };
-    for id in strays(&inputs, index) {
-        system::succeeds("pactl", &["move-sink-input", &id, index]);
+    for stray in strays(&inputs, index) {
+        if system::succeeds("pactl", &["move-sink-input", &stray.input, index]) {
+            continue;
+        }
+        if let Some(node) = stray.node {
+            system::succeeds("pw-cli", &["destroy", &node]);
+        }
     }
 }
 
@@ -226,8 +247,16 @@ mod tests {
     #[test]
     fn moves_only_the_remote_stream_that_is_elsewhere() {
         let inputs = "Sink Input #2396\n\tSink: 52\n\t\tmedia.name = \"Tunnel for admin@archlinux\"\n\
-                      \nSink Input #3354\n\tSink: 52\n\t\tmedia.name = \"YouTube\"\n";
-        assert_eq!(strays(inputs, "3219"), ["2396"]);
+                      \t\tobject.id = \"104\"\n\
+                      \nSink Input #3354\n\tSink: 52\n\t\tmedia.name = \"YouTube\"\n\
+                      \t\tobject.id = \"90\"\n";
+        assert_eq!(
+            strays(inputs, "3219"),
+            [Stray {
+                input: "2396".into(),
+                node: Some("104".into())
+            }]
+        );
         assert!(strays(inputs, "52").is_empty());
     }
 
